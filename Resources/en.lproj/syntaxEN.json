@@ -1,0 +1,128 @@
+{
+	"_method_": {},
+	"cs.sched": {
+		"Scheduler": {
+			"new()": {
+				"Syntax": "**.new**( *file* : Object )",
+				"Params": [
+					[
+						"file",
+						"Object",
+						"->"
+					]
+				],
+				"Summary": ""
+			}
+		},
+		"Schedule": {
+			"new()": {
+				"Syntax": "**.new**( *config* : Variant )",
+				"Params": [
+					[
+						"config",
+						"Variant",
+						"->"
+					]
+				],
+				"Summary": ""
+			}
+		}
+	},
+	"Scheduler": {
+		"runLoop()": {
+			"Syntax": "**.runLoop**()",
+			"Params": [],
+			"Summary": ""
+		},
+		"start()": {
+			"Syntax": "**.start**()",
+			"Params": [],
+			"Summary": ""
+		},
+		"tick()": {
+			"Syntax": "**.tick**() : Integer",
+			"Params": [
+				[
+					"",
+					"Integer",
+					"<-"
+				]
+			],
+			"Summary": ""
+		},
+		"addTask()": {
+			"Syntax": "**.addTask**( *name* : Text; *schedule* : cs.sched.Schedule; *action* : Variant; *persistent* : Boolean )",
+			"Params": [
+				[
+					"name",
+					"Text",
+					"->"
+				],
+				[
+					"schedule",
+					"cs.sched.Schedule",
+					"->"
+				],
+				[
+					"action",
+					"Variant",
+					"->"
+				],
+				[
+					"persistent",
+					"Boolean",
+					"->"
+				]
+			],
+			"Summary": ""
+		},
+		"checkInterval": {
+			"Syntax": "checkInterval : Integer"
+		},
+		"file": {
+			"Syntax": "file : Object"
+		}
+	},
+	"Schedule": {
+		"delaySeconds()": {
+			"Syntax": "**.delaySeconds**() : Integer",
+			"Params": [
+				[
+					"",
+					"Integer",
+					"<-"
+				]
+			],
+			"Summary": ""
+		},
+		"nextRun()": {
+			"Syntax": "**.nextRun**() : Object",
+			"Params": [
+				[
+					"",
+					"Object",
+					"<-"
+				]
+			],
+			"Summary": ""
+		},
+		"monthly": {
+			"Syntax": "monthly : Object"
+		},
+		"daily": {
+			"Syntax": "daily : Object"
+		},
+		"weekly": {
+			"Syntax": "weekly : Object"
+		},
+		"hourly": {
+			"Syntax": "hourly : Object"
+		},
+		"cron": {
+			"Syntax": "cron : Text"
+		},
+		"frequency": {
+			"Syntax": "frequency : Text"
+		}
+	}
+}
