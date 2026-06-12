@@ -85,6 +85,24 @@
 				],
 				"Summary": ""
 			}
+		},
+		"Monitor": {
+			"new()": {
+				"Syntax": "**.new**( *scheduler* : cs.sched.Scheduler; *historyRoot* : 4D.Folder )",
+				"Params": [
+					[
+						"scheduler",
+						"cs.sched.Scheduler",
+						"->"
+					],
+					[
+						"historyRoot",
+						"4D.Folder",
+						"->"
+					]
+				],
+				"Summary": ""
+			}
 		}
 	},
 	"DagTask": {
@@ -496,6 +514,161 @@
 		},
 		"name": {
 			"Syntax": "name : Text"
+		}
+	},
+	"Monitor": {
+		"liveRuns()": {
+			"Syntax": "**.liveRuns**() : Collection",
+			"Params": [
+				[
+					"",
+					"Collection",
+					"<-"
+				]
+			],
+			"Summary": ""
+		},
+		"runs()": {
+			"Syntax": "**.runs**( *dagName* : Text; *limit* : Integer ) : Collection",
+			"Params": [
+				[
+					"dagName",
+					"Text",
+					"->"
+				],
+				[
+					"limit",
+					"Integer",
+					"->"
+				],
+				[
+					"",
+					"Collection",
+					"<-"
+				]
+			],
+			"Summary": ""
+		},
+		"lastRun()": {
+			"Syntax": "**.lastRun**( *dagName* : Text ) : Object",
+			"Params": [
+				[
+					"dagName",
+					"Text",
+					"->"
+				],
+				[
+					"",
+					"Object",
+					"<-"
+				]
+			],
+			"Summary": ""
+		},
+		"stats()": {
+			"Syntax": "**.stats**( *dagName* : Text; *limit* : Integer ) : Object",
+			"Params": [
+				[
+					"dagName",
+					"Text",
+					"->"
+				],
+				[
+					"limit",
+					"Integer",
+					"->"
+				],
+				[
+					"",
+					"Object",
+					"<-"
+				]
+			],
+			"Summary": ""
+		},
+		"dagNames()": {
+			"Syntax": "**.dagNames**() : Collection",
+			"Params": [
+				[
+					"",
+					"Collection",
+					"<-"
+				]
+			],
+			"Summary": ""
+		},
+		"snapshot()": {
+			"Syntax": "**.snapshot**() : Object",
+			"Params": [
+				[
+					"",
+					"Object",
+					"<-"
+				]
+			],
+			"Summary": ""
+		},
+		"trigger()": {
+			"Syntax": "**.trigger**( *dagName* : Text; *params* : Object ) : cs.sched.DagRun",
+			"Params": [
+				[
+					"dagName",
+					"Text",
+					"->"
+				],
+				[
+					"params",
+					"Object",
+					"->"
+				],
+				[
+					"",
+					"cs.sched.DagRun",
+					"<-"
+				]
+			],
+			"Summary": ""
+		},
+		"cancelRun()": {
+			"Syntax": "**.cancelRun**( *runId* : Text ) : Boolean",
+			"Params": [
+				[
+					"runId",
+					"Text",
+					"->"
+				],
+				[
+					"",
+					"Boolean",
+					"<-"
+				]
+			],
+			"Summary": ""
+		},
+		"handle()": {
+			"Syntax": "**.handle**( *url* : Text ) : Object",
+			"Params": [
+				[
+					"url",
+					"Text",
+					"->"
+				],
+				[
+					"",
+					"Object",
+					"<-"
+				]
+			],
+			"Summary": ""
+		},
+		"scheduler": {
+			"Syntax": "scheduler : Object"
+		},
+		"historyRoot": {
+			"Syntax": "historyRoot : Object"
+		},
+		"basePath": {
+			"Syntax": "basePath : Text"
 		}
 	}
 }

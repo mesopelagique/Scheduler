@@ -1,0 +1,180 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Scheduler monitor</title>
+<style>
+:root{
+  --bg:#f7f7f5;--surface:#ffffff;--text:#1a1a18;--muted:#6b6a64;--border:#e3e2dc;
+  --green:#1d9e75;--green-bg:#e1f5ee;--red:#e24b4a;--red-bg:#fcebeb;
+  --amber:#ba7517;--amber-bg:#faeeda;--gray:#888780;--gray-bg:#f1efe8;
+  --pink:#993556;--pink-bg:#fbeaf0;
+}
+@media (prefers-color-scheme:dark){
+  :root{--bg:#1c1c1a;--surface:#262624;--text:#ececea;--muted:#9b9a93;--border:#3a3936;
+    --green-bg:#0a3d2e;--red-bg:#471617;--amber-bg:#3d2a08;--gray-bg:#33322f;--pink-bg:#401626;
+    --green:#5dcaa5;--red:#f09595;--amber:#fac775;--gray:#b4b2a9;--pink:#ed93b1}
+}
+*{box-sizing:border-box;margin:0}
+body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;background:var(--bg);color:var(--text);padding:24px;max-width:980px;margin:0 auto;font-size:14px;line-height:1.5}
+h1{font-size:20px;font-weight:600;margin-bottom:4px}
+h2{font-size:13px;font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:.04em;margin:28px 0 10px}
+.sub{color:var(--muted);font-size:13px}
+.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:12px;margin-top:16px}
+.card{background:var(--surface);border:1px solid var(--border);border-radius:10px;padding:14px 16px}
+.card .label{font-size:12px;color:var(--muted);margin-bottom:2px}
+.card .value{font-size:24px;font-weight:600}
+.panel{background:var(--surface);border:1px solid var(--border);border-radius:10px;padding:6px 16px}
+.row{display:flex;align-items:center;gap:10px;padding:10px 0;border-top:1px solid var(--border);flex-wrap:wrap}
+.row:first-child{border-top:none}
+.name{font-weight:600;min-width:90px}
+code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px;color:var(--muted)}
+.spacer{flex:1}
+.badge{font-size:12px;padding:2px 10px;border-radius:99px;white-space:nowrap}
+.b-success{background:var(--green-bg);color:var(--green)}
+.b-failed{background:var(--red-bg);color:var(--red)}
+.b-running,.b-retryWait{background:var(--amber-bg);color:var(--amber)}
+.b-canceled,.b-skipped,.b-pending,.b-queued{background:var(--gray-bg);color:var(--gray)}
+.b-upstreamFailed{background:var(--pink-bg);color:var(--pink)}
+button{font:inherit;font-size:12px;padding:4px 12px;border-radius:7px;border:1px solid var(--border);background:transparent;color:var(--text);cursor:pointer}
+button:hover{background:var(--gray-bg)}
+.gantt{display:grid;grid-template-columns:130px 1fr 110px;gap:5px 10px;align-items:center;width:100%;padding:6px 0 10px}
+.gantt .tname{font-size:12px;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.track{position:relative;height:13px;background:var(--gray-bg);border-radius:3px}
+.bar{position:absolute;top:0;height:100%;border-radius:3px;min-width:3px}
+.tmeta{font-size:11px;color:var(--muted);text-align:right;white-space:nowrap}
+table{width:100%;border-collapse:collapse;font-size:13px}
+th{text-align:left;font-size:11px;color:var(--muted);text-transform:uppercase;letter-spacing:.04em;padding:8px 8px 6px;border-bottom:1px solid var(--border)}
+td{padding:7px 8px;border-bottom:1px solid var(--border)}
+select{font:inherit;font-size:13px;padding:4px 8px;border-radius:7px;border:1px solid var(--border);background:var(--surface);color:var(--text)}
+.empty{color:var(--muted);padding:14px 0;font-size:13px}
+#err{display:none;background:var(--red-bg);color:var(--red);padding:8px 12px;border-radius:8px;margin-top:12px;font-size:13px}
+</style>
+</head>
+<body>
+<div style="display:flex;align-items:baseline;gap:12px">
+  <h1>Scheduler monitor</h1>
+  <span class="sub" id="updated"></span>
+  <span class="spacer"></span>
+  <label class="sub" style="display:flex;align-items:center;gap:6px"><input type="checkbox" id="auto" checked> auto-refresh</label>
+  <button onclick="refresh()">refresh</button>
+</div>
+<div id="err"></div>
+
+<div class="cards">
+  <div class="card"><div class="label">Active runs</div><div class="value" id="m-live">–</div></div>
+  <div class="card"><div class="label">Scheduled</div><div class="value" id="m-sched">–</div></div>
+  <div class="card"><div class="label">Success rate</div><div class="value" id="m-rate">–</div></div>
+  <div class="card"><div class="label">Failure streaks</div><div class="value" id="m-fail">–</div></div>
+</div>
+
+<h2>Live runs</h2>
+<div class="panel" id="live"><div class="empty">No run in flight.</div></div>
+
+<h2>Scheduled</h2>
+<div class="panel" id="scheduled"><div class="empty">No scheduler attached (pass one to cs.sched.Monitor.new).</div></div>
+
+<h2>DAGs</h2>
+<div class="panel" id="dags"><div class="empty">No history yet.</div></div>
+
+<h2 style="display:flex;align-items:center;gap:10px">Run history <select id="dagsel" onchange="loadHistory()"></select></h2>
+<div class="panel" id="history"><div class="empty">Pick a DAG.</div></div>
+
+<script>
+const BASE=location.pathname.replace(/\/+$/,'');
+const $=id=>document.getElementById(id);
+const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const badge=s=>`<span class="badge b-${esc(s)}">${esc(s)}</span>`;
+const barColor={success:'var(--green)',failed:'var(--red)',running:'var(--amber)',retryWait:'var(--amber)',
+  skipped:'var(--gray)',upstreamFailed:'var(--pink)',pending:'var(--gray)',queued:'var(--gray)',canceled:'var(--gray)'};
+const fmtDur=ms=>{ms=Number(ms)||0;return ms<1000?ms+' ms':ms<60000?(ms/1000).toFixed(1)+' s':Math.round(ms/60000)+' m '+Math.round(ms%60000/1000)+' s'};
+const fmtNext=s=>{s=Number(s);if(isNaN(s))return'';if(s<=0)return'due';if(s<90)return'in '+Math.round(s)+' s';
+  if(s<5400)return'in '+Math.round(s/60)+' min';return'in '+(s/3600).toFixed(1)+' h'};
+const fmtTime=iso=>iso?new Date(iso).toLocaleTimeString():'';
+
+function gantt(tasks){
+  const list=Array.isArray(tasks)?tasks:Object.entries(tasks).map(([name,t])=>({name,...t}));
+  const now=Date.now();
+  const times=list.flatMap(t=>[t.startedAt&&Date.parse(t.startedAt),t.endedAt&&Date.parse(t.endedAt)]).filter(Boolean);
+  if(!times.length)return'<div class="empty">No task started yet.</div>';
+  const t0=Math.min(...times),t1=Math.max(Math.max(...times),now*(list.some(t=>t.state==='running'||t.state==='retryWait')?1:0))||Math.max(...times);
+  const span=Math.max(t1-t0,1);
+  let h='<div class="gantt">';
+  for(const t of list){
+    const s=t.startedAt?Date.parse(t.startedAt):null;
+    const e=t.endedAt?Date.parse(t.endedAt):(t.state==='running'||t.state==='retryWait'?now:null);
+    const att=Number(t.attempts)>1?` ×${t.attempts}`:'';
+    h+=`<div class="tname" title="${esc(t.error||'')}">${esc(t.name)}${att}</div><div class="track">`;
+    if(s&&e){const l=(s-t0)/span*100,w=Math.max((e-s)/span*100,1);
+      h+=`<div class="bar" style="left:${l.toFixed(1)}%;width:${w.toFixed(1)}%;background:${barColor[t.state]||'var(--gray)'}"></div>`}
+    h+=`</div><div class="tmeta">${badge(t.state)}</div>`;
+  }
+  return h+'</div>';
+}
+
+function render(d){
+  $('updated').textContent='updated '+new Date().toLocaleTimeString();
+  $('m-live').textContent=d.live.length;
+  $('m-sched').textContent=d.scheduled.length;
+  const finished=d.dags.filter(x=>x.stats.total>0);
+  const rate=finished.length?Math.round(finished.reduce((a,x)=>a+x.stats.successRate,0)/finished.length):null;
+  $('m-rate').textContent=rate===null?'–':rate+'%';
+  const streaks=d.dags.filter(x=>x.stats.failureStreak>0).length;
+  $('m-fail').textContent=streaks;
+  $('m-fail').style.color=streaks?'var(--red)':'';
+
+  $('live').innerHTML=d.live.length?d.live.map(r=>`
+    <div class="row" style="align-items:flex-start;flex-direction:column">
+      <div style="display:flex;align-items:center;gap:10px;width:100%">
+        <span class="name">${esc(r.dag)}</span><code>${esc(r.runId)}</code>
+        <span class="sub">trigger ${esc(r.trigger)}</span><span class="spacer"></span>
+        ${badge(r.state)}<button onclick="cancelRun('${esc(r.runId)}')">cancel</button>
+      </div>${gantt(r.tasks||{})}</div>`).join('')
+    :'<div class="empty">No run in flight.</div>';
+
+  $('scheduled').innerHTML=d.scheduled.length?d.scheduled.map(s=>`
+    <div class="row"><span class="name">${esc(s.name)}</span>
+      <span class="badge b-pending">${esc(s.kind)}</span><code>${esc(s.schedule)}</code>
+      <span class="spacer"></span><span class="sub" title="${esc(s.nextRun)}">${fmtNext(s.secondsToNext)}</span>
+      ${s.kind==='dag'?`<button onclick="trigger('${esc(s.name)}')">trigger</button>`:''}</div>`).join('')
+    :'<div class="empty">No scheduler attached (pass one to cs.sched.Monitor.new).</div>';
+
+  $('dags').innerHTML=d.dags.length?d.dags.map(x=>`
+    <div class="row"><span class="name">${esc(x.name)}</span>
+      ${x.lastRun?badge(x.lastRun.state):''}
+      <span class="sub">${x.lastRun?fmtTime(x.lastRun.startedAt)+' · '+fmtDur(x.lastRun.durationMs):'never ran'}</span>
+      <span class="spacer"></span>
+      <span class="sub">${x.stats.total} runs · ${x.stats.successRate}% ok · avg ${fmtDur(x.stats.avgDurationMs)}${x.stats.failureStreak?` · <span style="color:var(--red)">${x.stats.failureStreak} failing</span>`:''}</span></div>`).join('')
+    :'<div class="empty">No history yet.</div>';
+
+  const sel=$('dagsel'),cur=sel.value;
+  sel.innerHTML='<option value="">–</option>'+d.dags.map(x=>`<option${x.name===cur?' selected':''}>${esc(x.name)}</option>`).join('');
+}
+
+async function api(p){const r=await fetch(BASE+p);if(!r.ok)throw new Error(r.status);return r.json()}
+async function refresh(){
+  try{render(await api('/api/status'));$('err').style.display='none'}
+  catch(e){$('err').textContent='Cannot reach the scheduler API: '+e.message;$('err').style.display='block'}
+}
+async function trigger(n){await api('/api/trigger/'+encodeURIComponent(n)).catch(()=>{});refresh()}
+async function cancelRun(id){await api('/api/cancel/'+encodeURIComponent(id)).catch(()=>{});setTimeout(refresh,300)}
+async function loadHistory(){
+  const n=$('dagsel').value;
+  if(!n){$('history').innerHTML='<div class="empty">Pick a DAG.</div>';return}
+  const d=await api('/api/runs/'+encodeURIComponent(n)).catch(()=>null);
+  if(!d||!d.runs.length){$('history').innerHTML='<div class="empty">No runs recorded.</div>';return}
+  $('history').innerHTML='<table><tr><th>run</th><th>state</th><th>started</th><th>duration</th><th>tasks</th></tr>'+
+    d.runs.map((r,i)=>{
+      const t=r.tasks||[],ok=t.filter(x=>x.state==='success').length,ko=t.filter(x=>x.state==='failed').length;
+      return`<tr><td><code>${esc(r.runId)}</code></td><td>${badge(r.state)}</td>
+        <td class="sub">${esc((r.startedAt||'').replace('T',' ').slice(0,19))}</td>
+        <td>${fmtDur(r.durationMs)}</td>
+        <td class="sub">${ok}/${t.length} ok${ko?` · <span style="color:var(--red)">${ko} failed</span>`:''}</td></tr>
+        <tr><td colspan="5" style="padding:0 8px 10px">${gantt(t)}</td></tr>`}).join('')+'</table>';
+}
+refresh();
+setInterval(()=>{if($('auto').checked)refresh()},3000);
+</script>
+</body>
+</html>

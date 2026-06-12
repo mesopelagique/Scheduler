@@ -11,6 +11,7 @@ When installed as a component, classes are accessed through the `cs.sched` names
 | `Dag` | `cs.sched.Dag` |
 | `DagTask` | `cs.sched.DagTask` |
 | `DagRun` | `cs.sched.DagRun` |
+| `Monitor` | `cs.sched.Monitor` |
 
 ---
 
@@ -337,6 +338,52 @@ Or from `schedule.json` with a top-level `"dags"` array (see below). Each occurr
 - DAGs built with **Formula tasks** belong to the process that created them: schedule them with `runLoop()` (like formula tasks), or run them directly with `run()`.
 - Task **results must be JSON-compatible**; non-serializable results are logged as `"<not serializable>"`.
 - Timeout enforcement is best-effort; aborted code stops between statements, so make long tasks idempotent.
+
+---
+
+## Monitoring
+
+`cs.sched.Monitor` is a read-only facade over live runs, run history and scheduler state — and it ships with a **web dashboard**.
+
+### Data API
+
+```4d
+var $monitor := cs.sched.Monitor.new($scheduler; Null)  // both args optional
+```
+
+| Function | Returns |
+|---|---|
+| `liveRuns()` | In-flight runs (every `DagRun` registers its shared status mirror in `Storage` while running) |
+| `runs($dag; $limit)` / `lastRun($dag)` | Parsed run-history documents, newest first |
+| `stats($dag; $limit)` | `{total; success; failed; canceled; successRate; avgDurationMs; lastState; failureStreak}` |
+| `snapshot()` | Full dashboard payload: `{now; scheduled; live; dags}` |
+| `trigger($dag; $params)` → `cs.sched.DagRun` | Manual run of a DAG registered on the scheduler |
+| `cancelRun($runId)` → Boolean | Cancel a live run by id, from any process, no `DagRun` handle needed |
+
+Pass the `cs.sched.Scheduler` to get schedule/next-run info in `snapshot()` and enable `trigger()`; pass a custom history root (`4D.Folder`) when your DAGs use a custom `historyFolder` (default `Logs/dag_runs/`).
+
+### Web dashboard
+
+`handle($url)` routes dashboard requests and returns `{status; contentType; body}`. Wire it to the host web server:
+
+```4d
+// On Web Connection database method
+#DECLARE($url : Text; $header : Text; $clientIP : Text; $serverIP : Text; $user : Text; $pw : Text)
+If ($url = "/scheduler@")
+	var $r : Object := cs.sched.Monitor.new(Null; Null).handle($url)
+	WEB SEND TEXT($r.body; $r.contentType)
+End if
+```
+
+Then open `http://localhost/scheduler`:
+
+| Route | Serves |
+|---|---|
+| `/scheduler` | Dashboard page (bundled at `Resources/monitor/index.html`) — auto-refreshing metric cards, scheduled entries with next-run countdown + trigger buttons, live runs with per-task Gantt + cancel, per-DAG stats and run history |
+| `/scheduler/api/status` | `snapshot()` JSON |
+| `/scheduler/api/runs/<dag>` | Run history JSON |
+| `/scheduler/api/trigger/<dag>` | Start a manual run → `{ok; runId}` |
+| `/scheduler/api/cancel/<runId>` | Cancel a live run → `{ok}` |
 
 ---
 

@@ -73,9 +73,22 @@ Class constructor($dag : cs.Dag; $params : Object; $options : Object)
 	This._startedMs := 0
 
 	This._signal := New signal("DagRun "+This.runId)
-	This._shared := New shared object("state"; "pending"; "startedAt"; ""; "endedAt"; ""; \
-		"cancelRequested"; False; "resultsJson"; "")
-	Use (This._shared)
+
+	// The shared mirror is created INSIDE the Storage registry's shared group
+	// (a fresh shared object joins the group it is first assigned into), so
+	// monitoring code can discover live runs without holding this DagRun.
+	// The entry is removed by _finish(); history files keep the durable record.
+	Use (Storage)
+		If (Storage.__schedulerRuns__ = Null)
+			Storage.__schedulerRuns__ := New shared object
+		End if
+	End use
+	Use (Storage.__schedulerRuns__)
+		Storage.__schedulerRuns__[This.runId] := New shared object("runId"; This.runId; \
+			"dag"; $dag.name; "trigger"; This.trigger; "mode"; This.mode; \
+			"state"; "pending"; "startedAt"; ""; "endedAt"; ""; \
+			"cancelRequested"; False; "resultsJson"; "")
+		This._shared := Storage.__schedulerRuns__[This.runId]
 		This._shared.tasks := New shared object
 	End use
 
@@ -516,6 +529,13 @@ Function _finish($state : Text)
 	End use
 
 	This._writeHistory()
+
+	// drop from the live-run registry (the history file is the durable record);
+	// the mirror object itself stays valid for state()/result() readers
+	Use (Storage.__schedulerRuns__)
+		OB REMOVE(Storage.__schedulerRuns__; This.runId)
+	End use
+
 	This._signal.trigger()
 
 	If (This.mode # "inline")
