@@ -18,7 +18,16 @@
 //       },
 //       { "name": "Hourly", "enabled": true, "method": "MY_HOURLY",
 //         "schedule": "0 * * * *" }
+//     ],
+//     "dags": [
+//       { "name": "etl", "enabled": true, "schedule": "0 2 * * *",
+//         "dag": { "tasks": [ ... ] } },            <- inline cs.Dag definition
+//       { "name": "sync", "enabled": true, "schedule": "0 6 * * *",
+//         "dagFile": "dags/sync.json" }             <- relative to this file's folder
 //   ] }
+//   A scheduled DAG fires dag.run() (non-blocking). While a run is still going,
+//   new occurrences are skipped unless the dag sets allowConcurrentRuns: true.
+//   Invalid DAG definitions are skipped (errors stay in dag.lastValidation).
 //
 // ── Task execution ───────────────────────────────────────────────────────────
 //   persistent: true  → CALL WORKER(task.name; task.method)
@@ -67,6 +76,16 @@ Function addTask($name : Text; $schedule : cs:C1710.Schedule; $action : Variant;
 			$task.formula:=$action
 	End case 
 	
+	This:C1470._extraTasks.push($task)
+	
+	// Schedule a DAG from code: fires $dag.run($params; {trigger: "schedule"}) on
+	// every occurrence (non-blocking). DAGs with Formula tasks follow the same
+	// rule as formula tasks: use runLoop(), not start().
+Function addDag($dag : cs:C1710.Dag; $schedule : cs:C1710.Schedule; $params : Object)
+	
+	var $r : Object:=$schedule.nextRun()
+	var $task : Object:={name: $dag.name; schedule: $schedule; dag: $dag; params: $params; \
+		lastRun: Null:C1517; _nextDate: $r.date; _nextTime: Num:C11($r.time)}
 	This:C1470._extraTasks.push($task)
 	
 	// Check all tasks, run overdue ones.
@@ -135,7 +154,7 @@ Function _checkTask($task : Object; $now : Date; $nowSecs : Integer; $minDelay :
 	
 Function _reload()
 	
-	If (This:C1470.file=Null:C1517) | (Not:C34(This:C1470.file.exists))
+	If (This:C1470.file=Null:C1517) || (Not:C34(This:C1470.file.exists))
 		return 
 	End if 
 	
@@ -146,31 +165,75 @@ Function _reload()
 	This:C1470._fileModKey:=$key
 	
 	var $config : Object:=JSON Parse:C1218(This:C1470.file.getText("UTF-8"))
-	If ($config=Null:C1517) | (Value type:C1509($config.tasks)#Is collection:K8:32)
+	If ($config=Null:C1517)
 		return 
 	End if 
 	
 	var $kept : Collection:=[]
 	var $def : Object
-	For each ($def; $config.tasks)
-		If (Bool:C1537($def.enabled)=False:C215)
-			continue
-		End if 
-		var $sched : cs:C1710.Schedule:=cs:C1710.Schedule.new($def.schedule)
-		var $task : Object:={name: String:C10($def.name); schedule: $sched; \
-			method: String:C10($def.method); persistent: Bool:C1537($def.persistent)}
-		var $existing : Object:=This:C1470._findTask(String:C10($def.name))
-		If ($existing#Null:C1517)
-			// Preserve the already-computed next-run so a file reload doesn't reset the clock.
-			$task._nextDate:=$existing._nextDate
-			$task._nextTime:=$existing._nextTime
-		Else 
-			var $r : Object:=$sched.nextRun()
-			$task._nextDate:=$r.date
-			$task._nextTime:=Num:C11($r.time)
-		End if 
-		$kept.push($task)
-	End for each 
+	If (Value type:C1509($config.tasks)=Is collection:K8:32)
+		For each ($def; $config.tasks)
+			If (Bool:C1537($def.enabled)=False:C215)
+				continue
+			End if 
+			var $sched : cs:C1710.Schedule:=cs:C1710.Schedule.new($def.schedule)
+			var $task : Object:={name: String:C10($def.name); schedule: $sched; \
+				method: String:C10($def.method); persistent: Bool:C1537($def.persistent)}
+			var $existing : Object:=This:C1470._findTask(String:C10($def.name))
+			If ($existing#Null:C1517)
+				// Preserve the already-computed next-run so a file reload doesn't reset the clock.
+				$task._nextDate:=$existing._nextDate
+				$task._nextTime:=$existing._nextTime
+			Else 
+				var $r : Object:=$sched.nextRun()
+				$task._nextDate:=$r.date
+				$task._nextTime:=Num:C11($r.time)
+			End if 
+			$kept.push($task)
+		End for each 
+	End if 
+	
+	If (Value type:C1509($config.dags)=Is collection:K8:32)
+		For each ($def; $config.dags)
+			If (Bool:C1537($def.enabled)=False:C215)
+				continue
+			End if 
+			// inline "dag" definition, or "dagFile" relative to this file's folder
+			var $dagDef : Object:=$def.dag
+			If (($dagDef=Null:C1517) & (String:C10($def.dagFile)#""))
+				var $dagFile : 4D:C1709.File:=This:C1470.file.parent.file(String:C10($def.dagFile))
+				If ($dagFile.exists)
+					$dagDef:=JSON Parse:C1218($dagFile.getText("UTF-8"))
+				End if 
+			End if 
+			If ($dagDef=Null:C1517)
+				continue
+			End if 
+			If (String:C10($dagDef.name)="")
+				$dagDef.name:=String:C10($def.name)
+			End if 
+			var $dagObj : cs:C1710.Dag:=cs:C1710.Dag.new($dagDef)
+			If (Not:C34($dagObj.validate().success))
+				continue  // invalid DAGs never break the loop
+			End if 
+			var $dagSched : cs:C1710.Schedule:=cs:C1710.Schedule.new($def.schedule)
+			var $dagTask : Object:={name: String:C10($def.name); schedule: $dagSched; \
+				dag: $dagObj; params: $def.params; lastRun: Null:C1517}
+			var $dagExisting : Object:=This:C1470._findTask(String:C10($def.name))
+			If ($dagExisting#Null:C1517)
+				$dagTask._nextDate:=$dagExisting._nextDate
+				$dagTask._nextTime:=$dagExisting._nextTime
+				If ($dagExisting.lastRun#Null:C1517)
+					$dagTask.lastRun:=$dagExisting.lastRun  // keep overlap detection across reloads
+				End if 
+			Else 
+				var $dagNext : Object:=$dagSched.nextRun()
+				$dagTask._nextDate:=$dagNext.date
+				$dagTask._nextTime:=Num:C11($dagNext.time)
+			End if 
+			$kept.push($dagTask)
+		End for each 
+	End if 
 	
 	This:C1470._tasks:=$kept
 	
@@ -185,6 +248,19 @@ Function _findTask($name : Text) : Object
 	return Null:C1517
 	
 Function _runTask($task : Object)
+	
+	If ($task.dag#Null:C1517)
+		// skip this occurrence while the previous run is still going
+		If (Not:C34($task.dag.allowConcurrentRuns))
+			If ($task.lastRun#Null:C1517)
+				If (Not:C34($task.lastRun.isFinished()))
+					return 
+				End if 
+			End if 
+		End if 
+		$task.lastRun:=$task.dag.run($task.params; {trigger: "schedule"})
+		return 
+	End if 
 	
 	If ($task.formula#Null:C1517)
 		$task.formula.call()

@@ -1,8 +1,14 @@
 # Data folder
 [dD][aA][tT][aA]/
+*.4DD
+*.journal
+*.match
 
 # Derived data
 DerivedData/
+
+# Runtime logs (incl. DAG run history)
+Logs/
 
 # Libraries
 Libraries/

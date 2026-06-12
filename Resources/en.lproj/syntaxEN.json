@@ -1,6 +1,29 @@
 {
 	"_method_": {},
 	"cs.sched": {
+		"DagTask": {
+			"new()": {
+				"Syntax": "**.new**( *name* : Text; *action* : Variant; *options* : Object )",
+				"Params": [
+					[
+						"name",
+						"Text",
+						"->"
+					],
+					[
+						"action",
+						"Variant",
+						"->"
+					],
+					[
+						"options",
+						"Object",
+						"->"
+					]
+				],
+				"Summary": ""
+			}
+		},
 		"Scheduler": {
 			"new()": {
 				"Syntax": "**.new**( *file* : Object )",
@@ -26,6 +49,140 @@
 				],
 				"Summary": ""
 			}
+		},
+		"DagRun": {
+			"new()": {
+				"Syntax": "**.new**( *dag* : cs.sched.Dag; *params* : Object; *options* : Object )",
+				"Params": [
+					[
+						"dag",
+						"cs.sched.Dag",
+						"->"
+					],
+					[
+						"params",
+						"Object",
+						"->"
+					],
+					[
+						"options",
+						"Object",
+						"->"
+					]
+				],
+				"Summary": ""
+			}
+		},
+		"Dag": {
+			"new()": {
+				"Syntax": "**.new**( *config* : Variant )",
+				"Params": [
+					[
+						"config",
+						"Variant",
+						"->"
+					]
+				],
+				"Summary": ""
+			}
+		}
+	},
+	"DagTask": {
+		"with()": {
+			"Syntax": "**.with**( *params* : Object ) : cs.sched.DagTask",
+			"Params": [
+				[
+					"params",
+					"Object",
+					"->"
+				],
+				[
+					"",
+					"cs.sched.DagTask",
+					"<-"
+				]
+			],
+			"Summary": ""
+		},
+		"rule()": {
+			"Syntax": "**.rule**( *triggerRule* : Text ) : cs.sched.DagTask",
+			"Params": [
+				[
+					"triggerRule",
+					"Text",
+					"->"
+				],
+				[
+					"",
+					"cs.sched.DagTask",
+					"<-"
+				]
+			],
+			"Summary": ""
+		},
+		"retry()": {
+			"Syntax": "**.retry**( *count* : Integer; *delaySeconds* : Integer ) : cs.sched.DagTask",
+			"Params": [
+				[
+					"count",
+					"Integer",
+					"->"
+				],
+				[
+					"delaySeconds",
+					"Integer",
+					"->"
+				],
+				[
+					"",
+					"cs.sched.DagTask",
+					"<-"
+				]
+			],
+			"Summary": ""
+		},
+		"after()": {
+			"Syntax": "**.after**( *names* : Variant ) : cs.sched.DagTask",
+			"Params": [
+				[
+					"names",
+					"Variant",
+					"->"
+				],
+				[
+					"",
+					"cs.sched.DagTask",
+					"<-"
+				]
+			],
+			"Summary": ""
+		},
+		"params": {
+			"Syntax": "params : Object"
+		},
+		"triggerRule": {
+			"Syntax": "triggerRule : Text"
+		},
+		"method": {
+			"Syntax": "method : Text"
+		},
+		"retries": {
+			"Syntax": "retries : Integer"
+		},
+		"name": {
+			"Syntax": "name : Text"
+		},
+		"dependsOn": {
+			"Syntax": "dependsOn : Collection"
+		},
+		"timeoutSeconds": {
+			"Syntax": "timeoutSeconds : Integer"
+		},
+		"retryDelay": {
+			"Syntax": "retryDelay : Integer"
+		},
+		"formula": {
+			"Syntax": "formula : Object"
 		}
 	},
 	"Scheduler": {
@@ -37,17 +194,6 @@
 		"start()": {
 			"Syntax": "**.start**()",
 			"Params": [],
-			"Summary": ""
-		},
-		"tick()": {
-			"Syntax": "**.tick**() : Integer",
-			"Params": [
-				[
-					"",
-					"Integer",
-					"<-"
-				]
-			],
 			"Summary": ""
 		},
 		"addTask()": {
@@ -71,6 +217,38 @@
 				[
 					"persistent",
 					"Boolean",
+					"->"
+				]
+			],
+			"Summary": ""
+		},
+		"tick()": {
+			"Syntax": "**.tick**() : Integer",
+			"Params": [
+				[
+					"",
+					"Integer",
+					"<-"
+				]
+			],
+			"Summary": ""
+		},
+		"addDag()": {
+			"Syntax": "**.addDag**( *dag* : cs.sched.Dag; *schedule* : cs.sched.Schedule; *params* : Object )",
+			"Params": [
+				[
+					"dag",
+					"cs.sched.Dag",
+					"->"
+				],
+				[
+					"schedule",
+					"cs.sched.Schedule",
+					"->"
+				],
+				[
+					"params",
+					"Object",
 					"->"
 				]
 			],
@@ -123,6 +301,201 @@
 		},
 		"frequency": {
 			"Syntax": "frequency : Text"
+		}
+	},
+	"DagRun": {
+		"wait()": {
+			"Syntax": "**.wait**( *timeoutSeconds* : Real ) : Boolean",
+			"Params": [
+				[
+					"timeoutSeconds",
+					"Real",
+					"->"
+				],
+				[
+					"",
+					"Boolean",
+					"<-"
+				]
+			],
+			"Summary": ""
+		},
+		"result()": {
+			"Syntax": "**.result**( *taskName* : Text ) : Variant",
+			"Params": [
+				[
+					"taskName",
+					"Text",
+					"->"
+				],
+				[
+					"",
+					"Variant",
+					"<-"
+				]
+			],
+			"Summary": ""
+		},
+		"cancel()": {
+			"Syntax": "**.cancel**()",
+			"Params": [],
+			"Summary": ""
+		},
+		"isFinished()": {
+			"Syntax": "**.isFinished**() : Boolean",
+			"Params": [
+				[
+					"",
+					"Boolean",
+					"<-"
+				]
+			],
+			"Summary": ""
+		},
+		"info()": {
+			"Syntax": "**.info**() : Object",
+			"Params": [
+				[
+					"",
+					"Object",
+					"<-"
+				]
+			],
+			"Summary": ""
+		},
+		"state()": {
+			"Syntax": "**.state**() : Text",
+			"Params": [
+				[
+					"",
+					"Text",
+					"<-"
+				]
+			],
+			"Summary": ""
+		},
+		"dag": {
+			"Syntax": "dag : Object"
+		},
+		"mode": {
+			"Syntax": "mode : Text"
+		},
+		"trigger": {
+			"Syntax": "trigger : Text"
+		},
+		"runParams": {
+			"Syntax": "runParams : Object"
+		},
+		"runId": {
+			"Syntax": "runId : Text"
+		}
+	},
+	"Dag": {
+		"toObject()": {
+			"Syntax": "**.toObject**() : Object",
+			"Params": [
+				[
+					"",
+					"Object",
+					"<-"
+				]
+			],
+			"Summary": ""
+		},
+		"validate()": {
+			"Syntax": "**.validate**() : Object",
+			"Params": [
+				[
+					"",
+					"Object",
+					"<-"
+				]
+			],
+			"Summary": ""
+		},
+		"run()": {
+			"Syntax": "**.run**( *params* : Object; *options* : Object ) : cs.sched.DagRun",
+			"Params": [
+				[
+					"params",
+					"Object",
+					"->"
+				],
+				[
+					"options",
+					"Object",
+					"->"
+				],
+				[
+					"",
+					"cs.sched.DagRun",
+					"<-"
+				]
+			],
+			"Summary": ""
+		},
+		"task()": {
+			"Syntax": "**.task**( *name* : Text ) : cs.sched.DagTask",
+			"Params": [
+				[
+					"name",
+					"Text",
+					"->"
+				],
+				[
+					"",
+					"cs.sched.DagTask",
+					"<-"
+				]
+			],
+			"Summary": ""
+		},
+		"addTask()": {
+			"Syntax": "**.addTask**( *name* : Text; *action* : Variant; *options* : Object ) : cs.sched.DagTask",
+			"Params": [
+				[
+					"name",
+					"Text",
+					"->"
+				],
+				[
+					"action",
+					"Variant",
+					"->"
+				],
+				[
+					"options",
+					"Object",
+					"->"
+				],
+				[
+					"",
+					"cs.sched.DagTask",
+					"<-"
+				]
+			],
+			"Summary": ""
+		},
+		"lastValidation": {
+			"Syntax": "lastValidation : Object"
+		},
+		"historyFolder": {
+			"Syntax": "historyFolder : Object"
+		},
+		"allowConcurrentRuns": {
+			"Syntax": "allowConcurrentRuns : Boolean"
+		},
+		"maxParallel": {
+			"Syntax": "maxParallel : Integer"
+		},
+		"params": {
+			"Syntax": "params : Object"
+		},
+		"tasks": {
+			"Syntax": "tasks : Collection"
+		},
+		"name": {
+			"Syntax": "name : Text"
 		}
 	}
 }
