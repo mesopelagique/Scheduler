@@ -33,6 +33,7 @@ property params : Object  // default run params (JSON-safe)
 property maxParallel : Integer  // max tasks running at once, 0 = unlimited
 property allowConcurrentRuns : Boolean  // False = scheduler skips overlapping triggers
 property historyFolder : Object  // 4D.Folder or Null -> Logs/dag_runs/<name>/
+property observerMethod : Text  // optional callback method($eventObj)
 property lastValidation : Object  // {success: Boolean; errors: Collection of Text}
 property _order : Collection  // of Text - topological order, cached by validate()
 
@@ -44,6 +45,7 @@ Class constructor($config : Variant)
 	This.maxParallel := 0
 	This.allowConcurrentRuns := False
 	This.historyFolder := Null
+	This.observerMethod := ""
 	This.lastValidation := Null
 	This._order := []
 
@@ -164,7 +166,8 @@ Function toObject() : Object
 			timeoutSeconds: $t.timeoutSeconds; params: $t.params})
 	End for each
 	return {name: This.name; maxParallel: This.maxParallel; \
-		allowConcurrentRuns: This.allowConcurrentRuns; params: This.params; tasks: $tasks}
+		allowConcurrentRuns: This.allowConcurrentRuns; observerMethod: This.observerMethod; \
+		params: This.params; tasks: $tasks}
 
 	// MARK:-[PRIVATE]
 
@@ -173,6 +176,7 @@ Function _fromObject($def : Object)
 	This.name := String($def.name)
 	This.maxParallel := Num($def.maxParallel)
 	This.allowConcurrentRuns := Bool($def.allowConcurrentRuns)
+	This.observerMethod := String($def.observerMethod)
 	If ($def.params # Null)
 		This.params := $def.params
 	End if

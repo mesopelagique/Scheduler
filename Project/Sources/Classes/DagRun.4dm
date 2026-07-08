@@ -174,7 +174,7 @@ Function _orchestrate()
 	var $task : cs.DagTask
 	For each ($task; This.dag.tasks)
 		This._states[$task.name] := {state: "pending"; attempts: 0; startedAt: ""; \
-			endedAt: ""; durationMs: 0; error: Null}
+			endedAt: ""; durationMs: 0; error: Null; lastOutcome: Null}
 		This._mirrorTask($task.name)
 	End for each
 	This._writeHistory()  // initial "running" file, for crash visibility
@@ -306,6 +306,10 @@ Function _dispatch($name : Text)
 		delaySeconds: $delay; method: $task.method; \
 		context: This._buildContext($task; $st.attempts); orchWorker: This._orchWorkerName()}
 	CALL WORKER(This._taskWorkerName($name); "_DAG_EXEC_TASK"; $payload; $task.formula)
+	CALL WORKER(This._livenessWorkerName($name); "_DAG_LIVENESS_WATCH"; \
+		This._livenessProbeSeconds(); $name; $st.attempts; This._orchWorkerName())
+	This._emitEvent("task_dispatched"; {task: $name; attempt: $st.attempts; \
+		delaySeconds: $delay})
 
 	If ($task.timeoutSeconds > 0)
 		CALL WORKER(This._timerWorkerName($name); "_DAG_TIMEOUT_WATCH"; \
@@ -331,6 +335,7 @@ Function _onTaskStarted($name : Text; $attempt : Integer)
 	End if
 	$st.startedAt := Timestamp
 	This._mirrorTask($name)
+	This._emitEvent("task_started"; {task: $name; attempt: $attempt})
 
 	// Callback from the task worker when an attempt ends (also reused by the
 	// timeout path). $outcome: {state: "success"|"failed"; result; error; durationMs}.
@@ -354,19 +359,27 @@ Function _onTaskDone($name : Text; $attempt : Integer; $outcome : Object)
 	This._runningCount := This._runningCount-1
 	$st.endedAt := Timestamp
 	$st.durationMs := Num($outcome.durationMs)
+	$st.lastOutcome := $outcome
 
 	If (String($outcome.state) = "success")
 		$st.state := "success"
 		$st.error := Null
 		This._results[$name] := $outcome.result
 		This._mirrorTask($name)
+		This._emitEvent("task_success"; {task: $name; attempt: $attempt; \
+			durationMs: $st.durationMs})
 	Else
 		$st.error := $outcome.error
 		If ($st.attempts < ($task.retries+1))
+			This._emitEvent("task_retry_scheduled"; {task: $name; attempt: $attempt; \
+				nextAttempt: $attempt+1; retryDelaySeconds: $task.retryDelay; \
+				error: $st.error; details: $outcome.errorDetails})
 			This._dispatch($name)  // next attempt, delayed by retryDelay in the worker
 		Else
 			$st.state := "failed"
 			This._mirrorTask($name)
+			This._emitEvent("task_failed"; {task: $name; attempt: $attempt; \
+				durationMs: $st.durationMs; error: $st.error; details: $outcome.errorDetails})
 		End if
 	End if
 	This._evaluatePending()
@@ -396,7 +409,38 @@ Function _onTimeoutCheck($name : Text; $attempt : Integer)
 	var $task : cs.DagTask := This.dag.task($name)
 	This._onTaskDone($name; $attempt; {state: "failed"; result: Null; \
 		error: "timeout after "+String($task.timeoutSeconds)+"s"; \
-		durationMs: $task.timeoutSeconds*1000})
+		durationMs: $task.timeoutSeconds*1000; \
+		errorDetails: {kind: "timeout"; timeoutSeconds: $task.timeoutSeconds}})
+
+	// Callback from the liveness watcher. If the worker vanished before reporting
+	// completion, fail this attempt so retry policy can take over.
+Function _onLivenessCheck($name : Text; $attempt : Integer)
+
+	If (This._finished)
+		return
+	End if
+	var $st : Object := This._states[$name]
+	If ($st = Null)
+		return
+	End if
+	If ($st.attempts # $attempt)
+		return
+	End if
+	If (($st.state # "running") & ($st.state # "retryWait"))
+		return
+	End if
+
+	var $pid : Integer := Process number(This._taskWorkerName($name))
+	If ($pid <= 0)
+		This._emitEvent("task_worker_missing"; {task: $name; attempt: $attempt})
+		This._onTaskDone($name; $attempt; {state: "failed"; result: Null; \
+			error: "task worker exited unexpectedly"; durationMs: 0; \
+			errorDetails: {kind: "workerMissing"}})
+		return
+	End if
+
+	CALL WORKER(This._livenessWorkerName($name); "_DAG_LIVENESS_WATCH"; \
+		This._livenessProbeSeconds(); $name; $attempt; This._orchWorkerName())
 
 	// Run one task to a terminal state in the current process (inline mode).
 Function _execInline($name : Text)
@@ -514,6 +558,7 @@ Function _finish($state : Text)
 		This._shared.endedAt := Timestamp
 		This._shared.resultsJson := $resultsJson
 	End use
+	This._emitEvent("run_finished"; {state: $final})
 
 	This._writeHistory()
 	This._signal.trigger()
@@ -528,6 +573,10 @@ Function _finish($state : Text)
 			$pid := Process number(This._timerWorkerName($name))
 			If ($pid > 0)
 				ABORT PROCESS BY ID($pid)  // may be mid-DELAY; free it immediately
+			End if
+			$pid := Process number(This._livenessWorkerName($name))
+			If ($pid > 0)
+				ABORT PROCESS BY ID($pid)
 			End if
 		End for each
 		$pid := Process number(This._orchWorkerName())
@@ -599,6 +648,7 @@ Function _mirrorTask($name : Text)
 		$t.endedAt := $st.endedAt
 		$t.durationMs := $st.durationMs
 		$t.error := $st.error
+		$t.lastOutcome := $st.lastOutcome
 	End use
 
 	// Write the run-history JSON. Called once at start ("running") and once at
@@ -629,7 +679,8 @@ Function _writeHistory()
 			var $task : cs.DagTask := This.dag.task($name)
 			$doc.tasks.push({name: $name; state: $st.state; attempts: $st.attempts; \
 				retries: $task.retries; startedAt: $st.startedAt; endedAt: $st.endedAt; \
-				durationMs: $st.durationMs; error: $st.error; result: This._results[$name]})
+				durationMs: $st.durationMs; error: $st.error; \
+				lastOutcome: $st.lastOutcome; result: This._results[$name]})
 		End for each
 
 		var $json : Text
@@ -664,3 +715,25 @@ Function _taskWorkerName($name : Text) : Text
 Function _timerWorkerName($name : Text) : Text
 
 	return "DagTmo_"+This.runId+"_"+$name
+
+Function _livenessWorkerName($name : Text) : Text
+
+	return "DagLive_"+This.runId+"_"+$name
+
+Function _livenessProbeSeconds() : Integer
+
+	return 5
+
+Function _emitEvent($event : Text; $payload : Object)
+
+	If (String(This.dag.observerMethod) = "")
+		return
+	End if
+	var $eventObj : Object := {event: $event; dag: This.dag.name; runId: This.runId; \
+		timestamp: Timestamp; payload: Choose($payload # Null; $payload; {})}
+	Try
+		var $discard : Variant
+		EXECUTE METHOD(This.dag.observerMethod; $discard; OB Copy($eventObj))
+	Catch
+		// observer callbacks are best-effort and must never break orchestration
+	End try

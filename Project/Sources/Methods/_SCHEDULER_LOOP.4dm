@@ -13,6 +13,9 @@ Else
 End if
 
 $s.checkInterval := Choose($cfg # Null; Num($cfg.checkInterval); 60)
+$s.strictOverlapLock := Choose($cfg # Null; Bool($cfg.strictOverlapLock); False)
+$s.recoveryEnabled := Choose($cfg # Null; Bool($cfg.recoveryEnabled); False)
+$s.recoveryMode := Choose($cfg # Null; String($cfg.recoveryMode); "failRunning")
 
 While (True)
 

@@ -46,17 +46,27 @@
 
 property file : Object  // 4D.File or Null
 property checkInterval : Integer  // max seconds between ticks (default 60)
+property strictOverlapLock : Boolean  // when True, uses shared lease to prevent duplicate DAG starts
+property recoveryEnabled : Boolean  // when True, stale running DAG histories are reconciled on load
+property recoveryMode : Text  // "failRunning" (default)
 property _tasks : Collection  // file-sourced tasks
 property _extraTasks : Collection  // programmatic tasks (formula or method)
 property _fileModKey : Text  // "<date>_<size>" — changes when file changes
+property _recoveredDags : Collection  // of Text - dag names reconciled in this instance
+property _instanceId : Text  // scheduler instance owner id for lease handling
 
 Class constructor($file : Object)
 	
 	This:C1470.file:=$file
 	This:C1470.checkInterval:=60
+	This:C1470.strictOverlapLock:=False:C215
+	This:C1470.recoveryEnabled:=False:C215
+	This:C1470.recoveryMode:="failRunning"
 	This:C1470._tasks:=[]
 	This:C1470._extraTasks:=[]
 	This:C1470._fileModKey:=""
+	This:C1470._recoveredDags:=[]
+	This:C1470._instanceId:=String:C10(Milliseconds:C459)+"_"+String:C10(Current process:C322)
 	This:C1470._reload()
 	
 	// MARK:-[PUBLIC]
@@ -83,6 +93,7 @@ Function addTask($name : Text; $schedule : cs:C1710.Schedule; $action : Variant;
 	// rule as formula tasks: use runLoop(), not start().
 Function addDag($dag : cs:C1710.Dag; $schedule : cs:C1710.Schedule; $params : Object)
 	
+	This:C1470._maybeRecoverDagRuns($dag)
 	var $r : Object:=$schedule.nextRun()
 	var $task : Object:={name: $dag.name; schedule: $schedule; dag: $dag; params: $params; \
 		lastRun: Null:C1517; _nextDate: $r.date; _nextTime: Num:C11($r.time)}
@@ -119,6 +130,9 @@ Function start()
 		Use (Storage:C1525.__scheduler__)
 			Storage:C1525.__scheduler__.filePath:=Choose:C955(This:C1470.file#Null:C1517; This:C1470.file.path; "")
 			Storage:C1525.__scheduler__.checkInterval:=This:C1470.checkInterval
+			Storage:C1525.__scheduler__.strictOverlapLock:=This:C1470.strictOverlapLock
+			Storage:C1525.__scheduler__.recoveryEnabled:=This:C1470.recoveryEnabled
+			Storage:C1525.__scheduler__.recoveryMode:=This:C1470.recoveryMode
 		End use 
 	End use 
 	
@@ -216,6 +230,7 @@ Function _reload()
 			If (Not:C34($dagObj.validate().success))
 				continue  // invalid DAGs never break the loop
 			End if 
+			This:C1470._maybeRecoverDagRuns($dagObj)
 			var $dagSched : cs:C1710.Schedule:=cs:C1710.Schedule.new($def.schedule)
 			var $dagTask : Object:={name: String:C10($def.name); schedule: $dagSched; \
 				dag: $dagObj; params: $def.params; lastRun: Null:C1517}
@@ -250,15 +265,28 @@ Function _findTask($name : Text) : Object
 Function _runTask($task : Object)
 	
 	If ($task.dag#Null:C1517)
+		var $locked : Boolean:=False:C215
+		If (This:C1470.strictOverlapLock)
+			$locked:=This:C1470._acquireDagLease($task.name)
+			If (Not:C34($locked))
+				return 
+			End if 
+		End if 
 		// skip this occurrence while the previous run is still going
 		If (Not:C34($task.dag.allowConcurrentRuns))
 			If ($task.lastRun#Null:C1517)
 				If (Not:C34($task.lastRun.isFinished()))
+					If ($locked)
+						This:C1470._releaseDagLease($task.name)
+					End if 
 					return 
 				End if 
 			End if 
 		End if 
 		$task.lastRun:=$task.dag.run($task.params; {trigger: "schedule"})
+		If ($locked)
+			This:C1470._releaseDagLease($task.name)
+		End if 
 		return 
 	End if 
 	
@@ -277,4 +305,117 @@ Function _runTask($task : Object)
 	Else 
 		var $p:=New process:C317($method; 0; $task.name+"_"+String:C10(Milliseconds:C459))
 	End if 
+
+Function _maybeRecoverDagRuns($dag : cs:C1710.Dag)
+
+	If (Not:C34(This:C1470.recoveryEnabled))
+		return 
+	End if 
+	If ($dag=Null:C1517)
+		return 
+	End if 
+	If (This:C1470._recoveredDags.indexOf($dag.name)>=0)
+		return 
+	End if 
+	This:C1470._recoveredDags.push($dag.name)
+
+	Try
+		var $folder : 4D:C1709.Folder:=$dag.historyFolder
+		If ($folder=Null:C1517)
+			$folder:=Folder(fk logs folder).folder("dag_runs").folder($dag.name)
+		End if 
+		If (Not:C34($folder.exists))
+			return 
+		End if 
+
+		var $f : 4D:C1709.File
+		For each ($f; $folder.files(fk recursive))
+			If ($f.extension#".json")
+				continue
+			End if 
+			var $doc : Object:=JSON Parse:C1218($f.getText("UTF-8"))
+			If ($doc=Null:C1517)
+				continue
+			End if 
+			If (String:C10($doc.state)#"running")
+				continue
+			End if 
+
+			$doc.state:="failed"
+			$doc.recovered:=True:C214
+			$doc.recoveredAt:=Timestamp
+			$doc.recoveryMode:=This:C1470.recoveryMode
+			If (String:C10($doc.endedAt)="")
+				$doc.endedAt:=Timestamp
+			End if 
+
+			If (Value type:C1509($doc.tasks)=Is collection:K8:32)
+				var $entry : Object
+				For each ($entry; $doc.tasks)
+					var $s : Text:=String:C10($entry.state)
+					If (($s="running") | ($s="retryWait"))
+						$entry.state:="failed"
+						If (String:C10($entry.error)="")
+							$entry.error:="recovered after scheduler restart"
+						End if 
+					Else 
+						If (($s="pending") | ($s="queued"))
+							$entry.state:="skipped"
+							If (String:C10($entry.error)="")
+								$entry.error:="recovered after scheduler restart"
+							End if 
+						End if 
+					End if 
+				End for each 
+			End if 
+
+			$f.setText(JSON Stringify($doc; *))
+		End for each 
+	Catch
+		// recovery is best-effort and must never block scheduler startup
+	End try
+
+Function _acquireDagLease($name : Text) : Boolean
+
+	var $ok : Boolean:=False:C215
+	Use (Storage:C1525)
+		If (Storage:C1525.__scheduler__=Null:C1517)
+			Storage:C1525.__scheduler__:=New shared object:C1526()
+		End if 
+		Use (Storage:C1525.__scheduler__)
+			If (Storage:C1525.__scheduler__.dagLeases=Null:C1517)
+				Storage:C1525.__scheduler__.dagLeases:=New shared object:C1526()
+			End if 
+			Use (Storage:C1525.__scheduler__.dagLeases)
+				var $now : Integer:=Milliseconds:C459
+				var $maxAgeMs : Integer:=Choose:C955(This:C1470.checkInterval>0; This:C1470.checkInterval*3000; 180000)
+				var $lease : Object:=Storage:C1525.__scheduler__.dagLeases[$name]
+				If (($lease=Null:C1517) | (($now-Num:C11($lease.atMs))>$maxAgeMs) | \
+					(String:C10($lease.owner)=This:C1470._instanceId))
+					Storage:C1525.__scheduler__.dagLeases[$name]:={owner: This:C1470._instanceId; atMs: $now}
+					$ok:=True:C214
+				End if 
+			End use 
+		End use 
+	End use 
+	return $ok
+
+Function _releaseDagLease($name : Text)
+
+	Use (Storage:C1525)
+		If (Storage:C1525.__scheduler__=Null:C1517)
+			return 
+		End if 
+		If (Storage:C1525.__scheduler__.dagLeases=Null:C1517)
+			return 
+		End if 
+		Use (Storage:C1525.__scheduler__.dagLeases)
+			var $lease : Object:=Storage:C1525.__scheduler__.dagLeases[$name]
+			If ($lease#Null:C1517)
+				If (String:C10($lease.owner)=This:C1470._instanceId)
+					Storage:C1525.__scheduler__.dagLeases[$name]:=Null:C1517
+				End if 
+			End if 
+		End use 
+	End use 
 	

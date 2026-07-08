@@ -20,6 +20,8 @@ Case of
 		__dagRun__._onTaskDone($name; $attempt; $outcome)
 	: ($kind = "timeout")
 		__dagRun__._onTimeoutCheck($name; $attempt)
+	: ($kind = "liveness")
+		__dagRun__._onLivenessCheck($name; $attempt)
 	: ($kind = "evaluate")  // cancel() poke
 		__dagRun__._evaluatePending()
 End case

@@ -20,6 +20,7 @@ CALL WORKER($payload.orchWorker; "_DAG_ORCH_CB"; "started"; $payload.taskName; $
 var $startMs : Integer := Milliseconds
 var $result : Variant
 var $errText : Text := ""
+var $errorDetails : Object := Null
 
 Try
 	If ($action # Null)
@@ -30,10 +31,15 @@ Try
 Catch
 	var $errors : Collection := Last errors
 	$errText := "unknown error"
+	$errorDetails := {kind: "exception"; errors: []}
 	If ($errors # Null)
 		If ($errors.length > 0)
 			$errText := String($errors[0].message)
 		End if
+		var $entry : Object
+		For each ($entry; $errors)
+			$errorDetails.errors.push({message: String($entry.message); code: Num($entry.error)})
+		End for each
 	End if
 End try
 
@@ -42,5 +48,6 @@ $outcome.state := Choose($errText = ""; "success"; "failed")
 $outcome.result := $result
 $outcome.error := Choose($errText = ""; Null; $errText)
 $outcome.durationMs := Milliseconds-$startMs
+$outcome.errorDetails := $errorDetails
 
 CALL WORKER($payload.orchWorker; "_DAG_ORCH_CB"; "done"; $payload.taskName; $payload.attempt; $outcome)
